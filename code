@@ -1,0 +1,205 @@
+import java.util.*;
+import java.io.*;
+import javax.xml.parsers.*;
+import javax.xml.transform.*;
+import javax.xml.transform.dom.*;
+import javax.xml.transform.stream.*;
+import org.w3c.dom.*;
+
+public class Main {
+
+    static Scanner sc = new Scanner(System.in);
+    static String QUIZ_FILE = "quizzes.xml";
+    static String ATTEMPT_FILE = "attempts.xml";
+
+    public static void main(String[] args) {
+        try {
+            ensureXMLFiles();
+            while(true){
+                System.out.println("\n=== Welcome to Online Quiz ===");
+                System.out.println("1) Teacher login");
+                System.out.println("2) Student login");
+                System.out.println("3) Exit");
+                System.out.print("Choose option: ");
+                int opt = Integer.parseInt(sc.nextLine());
+                if(opt==1) teacherMenu();
+                else if(opt==2) studentMenu();
+                else if(opt==3) break;
+                else System.out.println("Invalid option!");
+            }
+        } catch(Exception e){ e.printStackTrace(); }
+    }
+
+    // 
+    static void ensureXMLFiles() throws Exception {
+        File qf = new File(QUIZ_FILE);
+        File af = new File(ATTEMPT_FILE);
+        if(!qf.exists()){ writeEmptyXML(QUIZ_FILE,"quizzes"); }
+        if(!af.exists()){ writeEmptyXML(ATTEMPT_FILE,"attempts"); }
+    }
+
+    static void writeEmptyXML(String path, String root) throws Exception{
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+        Element rootE = doc.createElement(root);
+        doc.appendChild(rootE);
+        Transformer t = TransformerFactory.newInstance().newTransformer();
+        t.setOutputProperty(OutputKeys.INDENT,"yes");
+        t.transform(new DOMSource(doc), new StreamResult(new File(path)));
+    }
+
+    //
+    static void teacherMenu() throws Exception {
+        System.out.print("Enter teacher name: ");
+        String tname = sc.nextLine();
+        System.out.print("Enter password: ");
+        String pass = sc.nextLine();
+        if(!tname.equals("admin") || !pass.equals("123")) { System.out.println("Invalid login!"); return; }
+
+        System.out.println("\n--- Teacher Menu ---");
+        System.out.println("1) Create new quiz");
+        System.out.println("2) Back");
+        System.out.print("Choose: ");
+        int opt = Integer.parseInt(sc.nextLine());
+        if(opt==1) createQuiz();
+    }
+
+    static void createQuiz() throws Exception {
+        System.out.print("Quiz title: ");
+        String title = sc.nextLine();
+        System.out.print("Quiz duration (minutes): ");
+        String duration = sc.nextLine();
+        System.out.print("Number of questions: ");
+        int qcount = Integer.parseInt(sc.nextLine());
+
+        Document qdoc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+        Element quiz = qdoc.createElement("quiz");
+        quiz.setAttribute("id","q"+System.currentTimeMillis());
+        quiz.setAttribute("title", title);
+        quiz.setAttribute("duration", duration);
+        qdoc.appendChild(quiz);
+
+        for(int i=1;i<=qcount;i++){
+            System.out.println("\n--- Question "+i+" ---");
+            System.out.print("Type (mcq/tf/short): ");
+            String type = sc.nextLine();
+            System.out.print("Question text: ");
+            String qtext = sc.nextLine();
+            System.out.print("Marks: ");
+            String marks = sc.nextLine();
+
+            Element q = qdoc.createElement("question");
+            q.setAttribute("id","q"+i+"_"+System.currentTimeMillis());
+            q.setAttribute("type", type);
+            q.setAttribute("marks", marks);
+
+            Element t = qdoc.createElement("text"); t.setTextContent(qtext); q.appendChild(t);
+
+            if(type.equalsIgnoreCase("mcq")){
+                System.out.print("Number of options: ");
+                int optcount = Integer.parseInt(sc.nextLine());
+                for(int o=1;o<=optcount;o++){
+                    System.out.print("Option "+o+": ");
+                    String opv = sc.nextLine();
+                    Element op = qdoc.createElement("option"); op.setTextContent(opv); q.appendChild(op);
+                }
+            }
+
+            System.out.print("Correct answer: ");
+            String ansv = sc.nextLine();
+            Element ans = qdoc.createElement("answer"); ans.setTextContent(ansv); q.appendChild(ans);
+
+            quiz.appendChild(q);
+        }
+
+        
+        addQuizToFile(qdoc);
+        System.out.println("Quiz created successfully!");
+    }
+
+    static void addQuizToFile(Document quizDoc) throws Exception {
+        File f = new File(QUIZ_FILE);
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(f);
+        Node imported = doc.importNode(quizDoc.getDocumentElement(), true);
+        doc.getDocumentElement().appendChild(imported);
+        Transformer t = TransformerFactory.newInstance().newTransformer();
+        t.setOutputProperty(OutputKeys.INDENT,"yes");
+        t.transform(new DOMSource(doc), new StreamResult(f));
+    }
+
+    // 
+    static void studentMenu() throws Exception {
+        System.out.print("Enter student name: ");
+        String sname = sc.nextLine();
+
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new File(QUIZ_FILE));
+        NodeList qlist = doc.getElementsByTagName("quiz");
+        if(qlist.getLength()==0){ System.out.println("No quizzes available."); return; }
+
+        System.out.println("\nAvailable quizzes:");
+        for(int i=0;i<qlist.getLength();i++){
+            Element q = (Element)qlist.item(i);
+            System.out.println((i+1)+") "+q.getAttribute("title"));
+        }
+
+        System.out.print("Choose quiz: ");
+        int qopt = Integer.parseInt(sc.nextLine())-1;
+        if(qopt<0 || qopt>=qlist.getLength()){ System.out.println("Invalid!"); return; }
+
+        Element quiz = (Element)qlist.item(qopt);
+        NodeList questions = quiz.getElementsByTagName("question");
+        int score=0, total=0;
+        Map<String,String> answers = new HashMap<>();
+
+        for(int i=0;i<questions.getLength();i++){
+            Element q = (Element)questions.item(i);
+            String qid = q.getAttribute("id");
+            String type = q.getAttribute("type");
+            int marks = Integer.parseInt(q.getAttribute("marks"));
+            total += marks;
+            String qtext = q.getElementsByTagName("text").item(0).getTextContent();
+
+            System.out.println("\nQ"+(i+1)+": "+qtext);
+            if(type.equalsIgnoreCase("mcq")){
+                NodeList opts = q.getElementsByTagName("option");
+                for(int o=0;o<opts.getLength();o++){
+                    System.out.println((o+1)+") "+opts.item(o).getTextContent());
+                }
+            }
+            System.out.print("Your answer: ");
+            String ans = sc.nextLine();
+            answers.put(qid, ans);
+
+            String correct = q.getElementsByTagName("answer").item(0).getTextContent();
+            if(ans.equalsIgnoreCase(correct)) score += marks;
+        }
+
+        System.out.println("\n--- Result ---");
+        System.out.println("Score: "+score+" / "+total);
+        addAttemptToFile(quiz.getAttribute("id"), sname, answers, score, total);
+    }
+
+    static void addAttemptToFile(String quizId, String student, Map<String,String> answers, int score, int total) throws Exception{
+        File f = new File(ATTEMPT_FILE);
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(f);
+
+        Element attempt = doc.createElement("attempt");
+        attempt.setAttribute("quizId", quizId);
+        attempt.setAttribute("student", student);
+        attempt.setAttribute("datetime", new Date().toString());
+
+        for(String qid: answers.keySet()){
+            Element a = doc.createElement("answer");
+            a.setAttribute("qid", qid);
+            a.setTextContent(answers.get(qid));
+            attempt.appendChild(a);
+        }
+
+        Element sc = doc.createElement("score"); sc.setTextContent(""+score); attempt.appendChild(sc);
+        Element tot = doc.createElement("total"); tot.setTextContent(""+total); attempt.appendChild(tot);
+
+        doc.getDocumentElement().appendChild(attempt);
+        Transformer t = TransformerFactory.newInstance().newTransformer();
+        t.setOutputProperty(OutputKeys.INDENT,"yes");
+        t.transform(new DOMSource(doc), new StreamResult(f));
+    }
+}
